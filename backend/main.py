@@ -52,7 +52,12 @@ app.add_middleware(
 app.include_router(ml_router)
 app.include_router(clean_router) 
 app.include_router(predict_router) 
-client = Client(host="http://localhost:11434")
+OLLAMA_HOST = os.getenv(
+    "OLLAMA_HOST",
+    "http://localhost:11434"
+)
+
+client = Client(host=OLLAMA_HOST)
 
 M_CODER = os.getenv("model")
 M_VISION = os.getenv("vision_model")
