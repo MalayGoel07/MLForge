@@ -1,193 +1,240 @@
 # MLForge
 
-A local ML workshop: upload a dataset, clean and analyse it, train and compare classic ML models, run Python in an in-browser notebook, and ask a local AI assistant about your results. React + Vite frontend, FastAPI backend, MongoDB for accounts and chat history, Ollama for the AI. Built for demos, teaching and local experimentation. **Not production-ready** (see [Known limitations](#known-limitations)).
+MLForge is a browser-based machine-learning workspace for exploring datasets, cleaning data, training and comparing scikit-learn models, and testing saved models. It also includes a Python notebook that runs in the browser and an AI chat assistant powered by Ollama, with optional Gemini support.
 
-## Recent Updates
-
-### v0.2.0 - Frontend Patch and New playground Feature (c7bae28)
-- **PredictionPlayground**: New dedicated component for training and comparing multiple models on a single dataset
-- **Settings page**: Updated UI and configuration options
-- **HomePage**: Improved layout and feature highlights
-- **Logsignpage**: Updated authentication flow
-- **Backend**: Enhanced ML logic, model store, and prediction routing
-
-### v0.1.1 - Added local model direct call (8dc1d73)
-- **AI Chat**: Improved local model integration with direct calling functionality
-- **Landing page**: Minor updates to showcase local model features
-- **Theme button**: Visual improvements and state management
-
-<!-- Add a screenshot of the Home page and one of Compare Models + the AI panel here -->
+The frontend is React and Vite. The API is FastAPI, and MongoDB stores accounts, chat history, and trained model runs. This project is intended for learning and experimentation; see [Limitations](#limitations) before using it with important or sensitive data.
 
 ## Features
 
-| Page | Route | What it does |
+| Page | Route | Description |
 |---|---|---|
-| Model tester | `/compare` | Train several models on one dataset and rank them on held-out test data |
-| Analyse data | `/analyze` | Explore columns, distributions and outliers |
-| Create dataset | `/createdata` | Generate synthetic datasets for quick experiments |
-| Cleanse data | `/cleandata` | Handle missing values, duplicates and bad types |
-| ML Notebook | `/compiler` | Jupyter-style Python notebook that runs **in the browser** |
-| Library | `/textcode` | Browse written code for practice |
-| Playground | `/playground` | Test the trained models and check predictions |
-| AI assistant | (panel) | Right-side chat panel, available on every signed-in page |
+| Landing page | `/` | Project introduction and entry point |
+| Sign in / sign up | `/login` | Account access |
+| Home | `/home` | Links to the workspace tools |
+| Data analysis | `/analyze` | Summaries, missing values, duplicates, outliers, statistics, and charts |
+| Model comparison | `/compare` | Train selected models and compare their held-out metrics |
+| Dataset generator | `/createdata` | Generate and download synthetic regression or classification CSVs |
+| Python notebook | `/compiler` | Run Python cells in the browser with Pyodide; export an `.ipynb` notebook |
+| Code library | `/textcode` | Browse example code |
+| Data cleaning | `/cleandata` | Profile, clean, compare, preview, and download a dataset |
+| Prediction playground | `/playground` | Run manual or CSV-batch predictions with saved model runs |
+| AI assistant | Panel | Chat about questions, attachments, model results, or notebook context |
+| Settings | Panel | Set theme and text size, log out, or delete the account |
 
-Other details:
-- **Accounts:** signup and login with JWT. Every page except `/` and `/login` requires a token.
-- **Themes:** neutral White and Black themes, changed from the signed-in Settings page and saved in `localStorage`.
+Signed-in pages require an account token. Theme, text-size preference, and the token are stored in browser `localStorage`.
 
 ### AI assistant
-- Open it with the **Ask AI** button next to the theme button. It slides in from the right and takes at most 45% of the screen on desktop (full width on mobile). Esc closes it.
-- Runs on local Ollama models and optionally Google Gemini. A vision-capable selected model is used when you attach images; otherwise the configured coding model is used. Replies stream over SSE (Gemini replies are delivered as one streamed event).
-- Chat history is saved per user in MongoDB, with search, delete and clear-all.
-- Each reply has **Copy** and **Regenerate** buttons.
-- You can attach images and `.csv`, `.json`, `.txt` and `.md` files (up to 5 files, 10 MB each).
-- Open **Settings** from any signed-in page to change the theme, adjust font size, log out, or delete your account. AI settings remain in the AI panel. Personal keys are encrypted at rest with the server `SECRET_KEY`, used before the server-level `GEMINI_API_KEY`, and never returned by the API.
 
-### Context AI
-Some pages can share what you are looking at with the assistant:
-- **Compare Models:** click **Context AI** after a run. The assistant gets the dataset name, size, task, target, scaling, every model's metrics, the best model, and the first 10 rows of a CSV, then opens with a greeting.
-- **ML Notebook:** click **Context AI** in the toolbar, or **Ask AI** / **Fix with AI** on a single cell. It sends the focused cell's code, output and the end of any traceback, plus shortened versions of the other cells and csv file. Obvious secrets (API keys, tokens, passwords) are redacted before sending.
-- The context is sent as a text summary (the backend keeps the first 6000 characters), not as the raw file. It is a snapshot: click again after changing results. It is not saved with the chat, and the chip above the message box removes it.
+- Uses installed local Ollama models, with optional Gemini support.
+- Streams responses from the backend using server-sent events.
+- Supports image and `.csv`, `.json`, `.txt`, and `.md` attachments; up to 5 files of 10 MB each.
+- Stores chat history per account in MongoDB.
+- Can receive a context snapshot from model-comparison results or notebook cells. Notebook context is shortened and obvious secrets are redacted in the frontend.
+- Personal Gemini API keys are encrypted using the backend `SECRET_KEY`. The key itself is not returned by the profile API.
 
-### ML Notebook
-- Python runs in your browser with [Pyodide](https://pyodide.org) (v0.26.4, loaded from the jsDelivr CDN). The first load downloads about 10 MB, and an internet connection is needed for it.
-- Cells share variables. Shift+Enter runs a cell, and "Run all" runs them in order. Packages are loaded from your imports.
-- Upload datasets and read them by name, e.g. `pd.read_csv("data.csv")`. Matplotlib plots are captured as images. Export to `.ipynb`.
+Ollama models run on the machine configured by the backend's `OLLAMA_HOST`. The notebook is different: its Python runtime is Pyodide in the browser, downloaded from jsDelivr on first use.
 
-## Stack
-- **Frontend:** React, Vite, Tailwind CSS
+## Technology
 
-...
-- **Backend:** FastAPI, Uvicorn, scikit-learn, pandas, pymongo
-- **Database:** MongoDB (users and chats)
-- **AI:** [Ollama](https://ollama.com) running locally (`http://localhost:11434`)
+- **Frontend:** React 19, Vite 8, Tailwind CSS 4
+- **Backend:** Python, FastAPI, Uvicorn, scikit-learn, pandas
+- **Storage:** MongoDB; trained model pipelines are stored in GridFS
+- **AI:** Ollama, with optional Google Gemini API
+- **Notebook:** Pyodide 0.26.4
 
 ## Repository layout
-```
-backend/
-  ├─ main.py            App setup, auth, /me, chat history, streaming /chat
-  ├─ db.py              MongoDB connection (users_collection, chats_collection)
-  ├─ security.py        Password hashing, JWT creation, user schemas
-  ├─ ml/
-  │   ├─ MlLogic.py     ML router: /models, /train (registry, preprocessing, metrics)
-  │   └─ clean_router.py  Data-cleaning router
-  └─ requirement.txt    Python dependencies
 
-frontend/
-  ├─ package.json, vite.config.js, index.html
-  └─ src/
-      ├─ main.jsx, App.jsx, index.css
-      ├─ api/           api.js (axios client), auth.js (token helpers)
-      └─ components/    Pages plus AIChat, AIButton, aiPanelStore, ThemeButton
+```text
+.
+├── README.md
+├── backend/
+│   ├── main.py                 # FastAPI app, auth, chat, profile, and AI streaming
+│   ├── db.py                   # MongoDB collections and indexes
+│   ├── security.py             # Password hashing, JWTs, and API-key encryption
+│   ├── requirement.txt         # Python dependencies
+│   └── ml/
+│       ├── MlLogic.py          # Dataset analysis and model training
+│       ├── analyzer.py         # Dataset statistics and chart generation
+│       ├── clean_router.py     # Data profiling and cleaning
+│       ├── model_registry.py   # Estimator definitions and metrics
+│       ├── model_store.py      # Per-user model-run and pipeline persistence
+│       └── predict_router.py   # Single-row and batch prediction
+└── frontend/
+    ├── package.json
+    ├── vite.config.js
+    └── src/
+        ├── App.jsx             # Client-side routes and authentication guard
+        ├── api/                # API client and token helpers
+        └── components/         # Workspace pages, AI, settings, and shared UI
 ```
 
 ## Prerequisites
-- Python 3.10+ and Node.js 18+
-- A running MongoDB (connection settings are read in `backend/db.py`)
-- Ollama, with the models you want pulled (`ollama pull <model-name>`)
 
-## Quick start: backend
-1. Create and activate a Python environment, then install dependencies:
-   ```bash
-   cd backend
-   pip install -r requirement.txt
-   ```
-2. Create a `.env` file. The names below are what `main.py` reads today. `db.py` and `security.py` read their own settings (database URL and token secret), so check them and add what they need.
-   ```env
-   model=<your-coder-model>          # used for text chats
-   vision_model=<your-vision-model>  # used when images are attached
-   GEMINI_API_KEY=<your-Gemini-api-key> # optional; enables Gemini in the model picker
-   GEMINI_MODEL=gemini-2.5-flash       # optional Gemini model name
-   NUM_PREDICT=512                   # optional, max tokens per reply
-   ```
-3. Start Ollama (`ollama serve`, or open the Ollama app) and make sure MongoDB is running. Ollama is only required when using a local model; Gemini requests use the backend's `GEMINI_API_KEY`.
-4. Run the API from the repo root:
-   ```bash
-   uvicorn backend.main:app --reload --host 0.0.0.0 --port 8000
-   ```
+- Node.js `20.19+` or `22.12+` (required by the Vite version in the lockfile)
+- Python 3.10 or later
+- A reachable MongoDB deployment
+- Ollama and at least one pulled model for local AI chat; optional if using Gemini instead
 
-## Quick start: frontend
+The notebook downloads Pyodide from jsDelivr, so its first launch requires internet access.
+
+## Local setup
+
+### 1. Configure the backend
+
+From the repository root, create a Python environment and install the backend requirements:
+
+```bash
+python -m venv .venv
+
+# macOS / Linux
+source .venv/bin/activate
+
+# Windows PowerShell
+# .venv\Scripts\Activate.ps1
+
+python -m pip install -r backend/requirement.txt
+```
+
+Create a `.env` file in the repository root. The backend loads it from there:
+
+```env
+MONGO_USERNAME=your_mongodb_username
+MONGO_PASSWORD=your_mongodb_password
+MONGO_CLUSTER=your-cluster.example.mongodb.net
+DB_NAME=mlforge
+
+SECRET_KEY=replace_with_a_random_secret
+ALGORITHM=HS256
+
+# Optional: names of installed Ollama models
+model=your-text-model
+vision_model=your-vision-model
+OLLAMA_HOST=http://localhost:11434
+NUM_PREDICT=512
+
+# Optional Gemini support
+GEMINI_API_KEY=
+GEMINI_MODEL=gemini-2.5-flash
+
+# Optional comma-separated browser origins; variable name is case-sensitive
+frontend_url=http://localhost:5173
+```
+
+Generate a secret key with:
+
+```bash
+python -c "import secrets; print(secrets.token_hex(32))"
+```
+
+Set MongoDB Atlas credentials and cluster hostname to values for your own database. `DB_NAME` defaults to `mlforge`; `ALGORITHM` defaults to `HS256`; `OLLAMA_HOST` defaults to `http://localhost:11434`; `GEMINI_MODEL` defaults to `gemini-2.5-flash`; and `NUM_PREDICT` defaults to `512`. `SECRET_KEY` is required. Keep `.env` private and do not commit it.
+
+For local Ollama chat, start Ollama and pull the model or models you name above:
+
+```bash
+ollama serve
+ollama pull your-text-model
+ollama pull your-vision-model
+```
+
+Start the API from the repository root:
+
+```bash
+uvicorn backend.main:app --reload --host 0.0.0.0 --port 8000
+```
+
+### 2. Configure and run the frontend
+
+In another terminal:
+
 ```bash
 cd frontend
-npm install
+npm ci
 npm run dev
 ```
-Open the URL Vite prints (usually http://localhost:5173). Local development uses `frontend/.env.development` and talks to `http://localhost:8000`.
 
-### Render deployment ✅ CONFIGURED
+Open the local URL printed by Vite (normally `http://localhost:5173`).
 
-For a Render static-site frontend:
+**Local API note:** `frontend/src/api/api.js` currently hardcodes the hosted API URL. For local backend development, change its `API_BASE_URL` constant to `http://localhost:8000`. The frontend does not currently read `VITE_API_BASE_URL` from an environment file.
 
-1. Set the build command to `npm install && npm run build` in `frontend`
-2. Publish the `frontend/dist` directory
-3. Set the following environment variable in the Render dashboard:
-   - `VITE_API_BASE_URL=https://mlforge-backend-dmqd.onrender.com`
+The backend permits localhost frontend origins and the configured production origins. To add another origin, set the case-sensitive `frontend_url` variable to a comma-separated list before starting the API.
 
-For the Render backend:
+### Production build
 
-1. Use `uvicorn backend.main:app --host 0.0.0.0 --port $PORT` as the start command
-2. Set the following environment variables in the Render dashboard:
-   - `FRONTEND_URLS=https://mlforge-a0h0.onrender.com`
-   - `RELOAD=false`
+```bash
+cd frontend
+npm run build
+npm run preview
+```
 
-The backend always allows the two local Vite origins (`http://localhost:5173` and `http://127.0.0.1:5173`) and additionally allows every comma-separated URL in `FRONTEND_URLS`. Keep `VITE_API_BASE_URL` as a build-time frontend variable; do not put backend secrets in the frontend environment.
-
-> **Note**: The backend stores data in MongoDB (not on disk) so runs survive restarts and redeploys, since Render's filesystem is ephemeral.
+The app uses client-side history routing; configure static hosting to serve `index.html` for the workspace routes as well as `/`.
 
 ## API overview
 
-| Method | Path | Purpose |
-|---|---|---|
-| GET | `/models` | List available ML models |
-| POST | `/train` | Train selected models and return metrics |
-| POST | `/auth/signup`, `/auth/login` | Create an account / get a JWT |
-| GET, PUT | `/me` | Read or update your profile and custom system prompt |
-| GET | `/chats` | List your chats |
-| PUT, DELETE | `/chats/{id}` | Save or delete one chat |
-| DELETE | `/chats` | Delete all your chats |
-| POST | `/chat` | Streaming AI reply (server-sent events) |
+The API is served by FastAPI at port `8000` in local development. Most account-specific routes require `Authorization: Bearer <token>`.
 
-The data-cleaning routes live in `backend/ml/clean_router.py`. Chat and profile endpoints need a Bearer token.
+| Method | Path | Authentication | Purpose |
+|---|---|---|---|
+| `GET` | `/` | No | API status |
+| `GET` | `/models` | No | List supported training models and task types |
+| `POST` | `/analyze` | No | Analyze a CSV, JSON, or XLSX dataset |
+| `POST` | `/train` | Yes | Train selected models and save a run |
+| `POST` | `/clean/profile` | Yes | Profile a dataset before cleaning |
+| `POST` | `/clean/run` | Yes | Clean a dataset and return a CSV and preview |
+| `GET` | `/predict/runs` | Yes | List the signed-in user's saved runs |
+| `GET` | `/predict/runs/{run_id}` | Yes | Get a run's model and feature metadata |
+| `POST` | `/predict/runs/{run_id}/single` | Yes | Predict from one manually entered row |
+| `POST` | `/predict/runs/{run_id}/batch` | Yes | Score a CSV using a saved run |
+| `POST` | `/auth/signup` | No | Create an account |
+| `POST` | `/auth/login` | No | Log in and receive a JWT |
+| `GET`, `PUT`, `DELETE` | `/me` | Yes | Read/update profile or delete account |
+| `GET` | `/ai/models` | Yes | List available Ollama/Gemini chat models |
+| `GET` | `/chats` | Yes | List chat history |
+| `PUT`, `DELETE` | `/chats/{chat_id}` | Yes | Save or delete one chat |
+| `DELETE` | `/chats` | Yes | Delete all chats |
+| `POST` | `/chat` | Yes | Stream an AI response as server-sent events |
 
-### `/train`
-Multipart form fields:
-- `file`: CSV, JSON (array of objects) or XLSX
-- `target_column`: the column to predict
+The `DELETE /me` operation also removes the account's chat history and saved model runs.
+
+### Training and predictions
+
+`POST /train` expects multipart form data:
+
+- `file`: CSV, JSON array of records, or XLSX dataset
+- `target_column`: prediction target
 - `task_type`: `classification` or `regression`
-- `models`: JSON array of model names
-- `scaling_technique`: `standard`, `minmax`, `robust` or `none`
+- `models`: JSON array of model names from `GET /models`
+- `scaling_technique`: `standard`, `minmax`, `robust`, or `none`
 
-```bash
-curl -X POST "http://localhost:8000/train" \
-  -F "file=@/path/to/dataset.csv" \
-  -F 'target_column=label' \
-  -F 'task_type=classification' \
-  -F 'scaling_technique=standard' \
-  -F 'models=["Logistic Regression","Random Forest"]'
-```
+The backend uses an 80/20 train/test split (random state 42); classification uses stratification. Numeric feature values are median-imputed, categorical values are imputed with the most frequent value and one-hot encoded. Scaling applies to models that require it. Classification metrics are Accuracy, weighted Precision, weighted Recall, and weighted F1; regression metrics are RMSE, MAE, and R².
 
-Metrics returned per model: Accuracy, Precision, Recall and F1 for classification; RMSE, MAE and R² for regression, plus the number of test samples. The best model is ranked by Accuracy (classification) or R² (regression).
+Supported estimators are Linear Regression, Logistic Regression, Decision Tree, Random Forest, Support Vector Machine, K-Nearest Neighbors, AdaBoost, and Gradient Boosting. Task compatibility is reported by `GET /models`.
 
-### `/chat`
-Multipart form fields: `message`, `history` (JSON array of `{role, content}`), optional `context` (text summary), and optional `files`. The response is an SSE stream of `data: {"t": "<token>"}` events ending with `data: [DONE]`.
+Successful fitted pipelines are saved per user in MongoDB GridFS. A user can have up to 10 runs; older runs are pruned. The playground can score one input row or a CSV batch. Batch prediction accepts CSV files up to 5 MB and scores at most the first 5,000 rows.
 
-## Models
-`GET /models` is the source of truth. The registry includes Linear Regression, Logistic Regression, Decision Tree, Random Forest, Support Vector Machine, K-Nearest Neighbors, AdaBoost and Gradient Boosting. Each entry says whether it supports classification, regression or both.
+### Cleaning and analysis
 
-## Dataset and training notes
-- Non-numeric features are one-hot encoded and numeric NaNs are filled with medians.
-- The scaler you choose is applied to the features before training.
-- For classification the target is factorized automatically. For regression, non-numeric targets are coerced to numbers and rows with invalid targets are dropped.
-- Data is split into train and test sets once, and metrics come from the test set.
+Dataset analysis accepts CSV, JSON, or XLSX. It returns dimensions, column types, missing values, duplicate-row counts, numeric statistics, outlier summaries, and charts.
+
+The cleaning workflow supports trimming/lowercasing text, removing duplicate rows, dropping sparse or constant columns, numeric and categorical missing-value handling, outlier clipping/removal, skew transforms, and categorical encoding. Cleaning uploads are limited to 10 MB. The run response includes before/after profiles, a change log, a preview of the first eight rows, and the cleaned CSV.
 
 ## Troubleshooting
-- **`[WinError 10061] connection refused` in the chat:** Ollama is not running. Start it with `ollama serve` and check `ollama list`.
-- **"Couldn't load your chats":** the backend or MongoDB is not running.
-- **Notebook stuck on "Loading Python...":** it needs internet access to download Pyodide. Use "Try again" once you are online.
-- **First AI reply is slow:** Ollama is loading the model into memory.
 
-## Known limitations
-- Model ranking comes from a **single train/test split**, with no cross-validation or baseline model, so close scores can be noise, especially on small or imbalanced data.
-- No automated tests or CI yet.
-- Local setup only: CORS is fixed to localhost, the JWT is kept in browser storage, and there is no rate limiting.
-- The AI runs on small local models and can give wrong explanations. Check answers against the numbers shown.
+- **API calls still go to the hosted service:** update `API_BASE_URL` in `frontend/src/api/api.js` to your local API address.
+- **Backend exits with `SECRET_KEY is not set`:** configure `SECRET_KEY` in the root `.env` file before starting Uvicorn.
+- **MongoDB connection or index errors:** verify the MongoDB username, password, cluster hostname, network access rules, and `DB_NAME`.
+- **Ollama is unavailable or no models appear:** start the Ollama service, verify `OLLAMA_HOST`, and pull the models configured by `model` and `vision_model`.
+- **Gemini is missing from the model picker:** configure `GEMINI_API_KEY` on the backend, or add a personal Gemini key in the AI panel settings.
+- **Notebook remains on “Loading Python”:** allow the browser to access jsDelivr and retry the Pyodide download.
+- **Nested page refresh returns 404 after deployment:** configure the static host's SPA fallback to serve `index.html`.
+
+## Limitations
+
+- Model comparisons use one train/test split, not cross-validation; scores can vary, especially with small or imbalanced datasets.
+- The browser stores the authentication token in `localStorage`. Use a trusted browser and avoid shared devices.
+- Ollama and Gemini responses can be inaccurate; verify AI explanations against the underlying data and model metrics.
+- The notebook executes Python in the browser through Pyodide and depends on CDN access; it is not a backend notebook kernel.
+- The backend relies on MongoDB for account data, chat history, and saved model files.
+
+## License
+
+No license file is present in the repository. Contact the project owner before reusing or distributing the code.
