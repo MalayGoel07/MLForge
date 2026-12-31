@@ -51,7 +51,8 @@ Ollama models run on the machine configured by the backend's `OLLAMA_HOST`. The 
 │   ├── main.py                 # FastAPI app, auth, chat, profile, and AI streaming
 │   ├── db.py                   # MongoDB collections and indexes
 │   ├── security.py             # Password hashing, JWTs, and API-key encryption
-│   ├── requirement.txt         # Python dependencies
+│   ├── requirement.txt         # Python and pytest dependencies
+│   ├── tests/                  # Backend regression tests
 │   └── ml/
 │       ├── MlLogic.py          # Dataset analysis and model training
 │       ├── analyzer.py         # Dataset statistics and chart generation
@@ -158,6 +159,26 @@ Open the local URL printed by Vite (normally `http://localhost:5173`).
 
 The backend permits localhost frontend origins and the configured production origins. To add another origin, set the case-sensitive `frontend_url` variable to a comma-separated list before starting the API.
 
+### Run backend tests
+
+Install `backend/requirement.txt` into the active Python environment, then run pytest from the repository root:
+
+```bash
+python -m pytest -q
+```
+
+On Windows PowerShell, if using the project's `backend/venv` environment:
+
+```powershell
+.\backend\venv\Scripts\python.exe -m pytest -q
+```
+
+To run only the cleaner regression tests:
+
+```powershell
+.\backend\venv\Scripts\python.exe -m pytest backend\tests\test_clean_router.py -q
+```
+
 ### Production build
 
 ```bash
@@ -176,7 +197,7 @@ The API is served by FastAPI at port `8000` in local development. Most account-s
 |---|---|---|---|
 | `GET` | `/` | No | API status |
 | `GET` | `/models` | No | List supported training models and task types |
-| `POST` | `/analyze` | No | Analyze a CSV, JSON, or XLSX dataset |
+| `POST` | `/analyze` | Yes | Analyze a CSV, JSON, or XLSX dataset (10 MB maximum) |
 | `POST` | `/train` | Yes | Train selected models and save a run |
 | `POST` | `/clean/profile` | Yes | Profile a dataset before cleaning |
 | `POST` | `/clean/run` | Yes | Clean a dataset and return a CSV and preview |
@@ -205,7 +226,7 @@ The `DELETE /me` operation also removes the account's chat history and saved mod
 - `models`: JSON array of model names from `GET /models`
 - `scaling_technique`: `standard`, `minmax`, `robust`, or `none`
 
-The backend uses an 80/20 train/test split (random state 42); classification uses stratification. Numeric feature values are median-imputed, categorical values are imputed with the most frequent value and one-hot encoded. Scaling applies to models that require it. Classification metrics are Accuracy, weighted Precision, weighted Recall, and weighted F1; regression metrics are RMSE, MAE, and R².
+The backend uses an 80/20 train/test split (random state 42); classification uses stratification. It also reports up to 5-fold cross-validation on the training split, with mean and standard deviation per metric. A dummy baseline (most-frequent class or mean target) is scored on the held-out test split. Numeric feature values are median-imputed, categorical values are imputed with the most frequent value and one-hot encoded inside each model pipeline, so these fitted transforms are learned from training data only. Scaling applies to models that require it. Classification metrics are Accuracy, weighted Precision, weighted Recall, and weighted F1; regression metrics are RMSE, MAE, and R². Cross-validation may be unavailable when there are too few rows per class or too few training rows.
 
 Supported estimators are Linear Regression, Logistic Regression, Decision Tree, Random Forest, Support Vector Machine, K-Nearest Neighbors, AdaBoost, and Gradient Boosting. Task compatibility is reported by `GET /models`.
 
@@ -215,7 +236,7 @@ Successful fitted pipelines are saved per user in MongoDB GridFS. A user can hav
 
 Dataset analysis accepts CSV, JSON, or XLSX. It returns dimensions, column types, missing values, duplicate-row counts, numeric statistics, outlier summaries, and charts.
 
-The cleaning workflow supports trimming/lowercasing text, removing duplicate rows, dropping sparse or constant columns, numeric and categorical missing-value handling, outlier clipping/removal, skew transforms, and categorical encoding. Cleaning uploads are limited to 10 MB. The run response includes before/after profiles, a change log, a preview of the first eight rows, and the cleaned CSV.
+The cleaning workflow supports trimming/lowercasing text, removing duplicate rows, dropping sparse or constant columns, numeric and categorical missing-value handling, outlier clipping/removal, skew transforms, and categorical encoding. Cleaning uploads are limited to 10 MB. The run response includes before/after profiles, a change log, a preview of the first eight rows, and the cleaned CSV. For a training-safe export, select the target column before cleaning: dataset-wide column selection, imputation, outlier handling, skew transforms, and encoding are skipped or deferred so they do not use held-out rows. Compare Models fits imputation and encoding inside its training splits. Exports made without a selected target can contain full-dataset fitted transforms and are intended for exploration, not unbiased test scoring.
 
 ## Troubleshooting
 
@@ -229,7 +250,7 @@ The cleaning workflow supports trimming/lowercasing text, removing duplicate row
 
 ## Limitations
 
-- Model comparisons use one train/test split, not cross-validation; scores can vary, especially with small or imbalanced datasets.
+- Model comparisons report an 80/20 holdout score and cross-validation on the training split; scores can vary, especially with small or imbalanced datasets.
 - The browser stores the authentication token in `localStorage`. Use a trusted browser and avoid shared devices.
 - Ollama and Gemini responses can be inaccurate; verify AI explanations against the underlying data and model metrics.
 - The notebook executes Python in the browser through Pyodide and depends on CDN access; it is not a backend notebook kernel.
