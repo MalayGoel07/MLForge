@@ -69,6 +69,7 @@ export default function CompareModel({ onNavigate, theme = "black", onSelectThem
 
     const [isRunning, setIsRunning] = useState(false);
     const [results, setResults] = useState({});
+    const [baseline, setBaseline] = useState(null);
     const [error, setError] = useState("");
 
     /* all sections start closed */
@@ -133,6 +134,7 @@ export default function CompareModel({ onNavigate, theme = "black", onSelectThem
         setError("");
         setShowTable(false);
         setResults(Object.fromEntries(selectedModels.map((m) => [m, { status: "running" }])));
+        setBaseline(null);
 
         try {
             const formData = new FormData();
@@ -149,9 +151,10 @@ export default function CompareModel({ onNavigate, theme = "black", onSelectThem
                 const entry = data.results?.[name];
                 if (!entry) nextResults[name] = { status: "failed", error: "No result returned" };
                 else if (entry.error) nextResults[name] = { status: "failed", error: entry.error };
-                else nextResults[name] = { status: "done", metrics: entry.metrics, testSamples: entry.test_samples };
+                else nextResults[name] = { status: "done", metrics: entry.metrics, testSamples: entry.test_samples, crossValidation: entry.cross_validation };
             }
             setResults(nextResults);
+            setBaseline(data.baseline || null);
         } catch (err) {
             const msg = err.response?.data?.detail || err.message || "Something went wrong";
             setResults(Object.fromEntries(selectedModels.map((m) => [m, { status: "failed", error: msg }])));
@@ -207,7 +210,12 @@ export default function CompareModel({ onNavigate, theme = "black", onSelectThem
         }
         const modelLines = selectedModels.map((name) => {
             const e = results[name];
-            if (e?.status === "done") return `- ${name}: ${Object.entries(e.metrics || {}).map(([k, v]) => `${k}=${v}`).join(", ")}`;
+            if (e?.status === "done") {
+                const cv = e.crossValidation?.metrics
+                    ? `; ${e.crossValidation.folds}-fold CV: ${Object.entries(e.crossValidation.metrics).map(([k, v]) => `${k}=${v.mean}±${v.std}`).join(", ")}`
+                    : "";
+                return `- ${name}: ${Object.entries(e.metrics || {}).map(([k, v]) => `${k}=${v}`).join(", ")}${cv}`;
+            }
             if (e?.status === "failed") return `- ${name}: FAILED (${e.error})`;
             return `- ${name}: not run`;
         });
@@ -217,6 +225,7 @@ export default function CompareModel({ onNavigate, theme = "black", onSelectThem
             `Task: ${taskType}; target column: ${targetColumn.trim()}; scaling: ${scalingInfo?.label}`,
             `Ranked by: ${PRIMARY_METRIC[taskType].key} (higher is better)`,
             `Best model: ${bestModel} (${bestScore}); test samples: ${testSamples}`,
+            baseline ? `Dummy baseline (${baseline.strategy}): ${Object.entries(baseline.metrics || {}).map(([k, v]) => `${k}=${v}`).join(", ")}` : "",
             "Model results:", ...modelLines,
             fileContent ? `\nDataset file content:\n${fileContent}` : "",
         ].filter(Boolean).join("\n").slice(0, 6000);
@@ -237,7 +246,7 @@ export default function CompareModel({ onNavigate, theme = "black", onSelectThem
                     <div className="flex flex-col justify-between gap-3 md:flex-row md:items-end">
                         <div>
                             <h1 className="text-3xl font-bold tracking-tight md:text-4xl">Compare Models</h1>
-                            <p className="mt-1 max-w-2xl text-sm leading-6 text-gray-400">Upload a dataset, pick candidate models, then see which one fits best.</p>
+                            <p className="mt-1 max-w-2xl text-sm leading-6 text-gray-400">Upload raw data or a target-aware cleaned export. Imputation and encoding are fit inside each training split so held-out scores stay separate.</p>
                         </div>
                         <div className="flex items-center gap-2">
                             <ThemeButton onNavigate={onNavigate} />
@@ -349,6 +358,13 @@ export default function CompareModel({ onNavigate, theme = "black", onSelectThem
                                 ))}
                             </div>
 
+                            {baseline && <div className="mt-4 rounded-lg border border-[#30363d] bg-[#0d1117] p-4">
+                                <p className="text-xs uppercase tracking-[0.12em] text-gray-500">Dummy baseline · {baseline.strategy}</p>
+                                <div className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-sm text-[#c9d1d9]">
+                                    {Object.entries(baseline.metrics || {}).map(([metric, value]) => <span key={metric}>{metric}: <strong>{value}</strong></span>)}
+                                </div>
+                            </div>}
+
                             <div className="mt-4">
                                 <Collapse title="Model metrics table" badge={`${selectedModels.length} models`} open={showTable} onToggle={() => setShowTable((v) => !v)}>
                                     <div className="overflow-x-auto rounded-lg border border-[#30363d]">
@@ -367,7 +383,13 @@ export default function CompareModel({ onNavigate, theme = "black", onSelectThem
                                                     const selectedTask = modelTask[name] === "both" ? taskType : modelTask[name];
                                                     return (
                                                         <tr key={name} className="border-t border-[#30363d] bg-[#161b22] text-[#e6edf3]">
-                                                            <td className="px-4 py-4 font-semibold">{name}</td>
+                                                            <td className="px-4 py-4 font-semibold">
+                                                                {name}
+                                                                {entry?.status === "done" && entry.crossValidation?.metrics && <p className="mt-1 max-w-[280px] text-[10px] font-normal leading-4 text-gray-500">
+                                                                    {entry.crossValidation.folds}-fold CV · {Object.entries(entry.crossValidation.metrics).map(([metric, score]) => `${metric} ${score.mean} ± ${score.std}`).join(" · ")}
+                                                                </p>}
+                                                                {entry?.status === "done" && entry.crossValidation?.error && <p className="mt-1 max-w-[280px] text-[10px] font-normal text-amber-500">Cross validation unavailable: {entry.crossValidation.error}</p>}
+                                                            </td>
                                                             {displayMetrics.map((metric) => {
                                                                 const applies = METRIC_SETS[selectedTask]?.includes(metric);
                                                                 const value = entry?.status === "done" ? entry.metrics?.[metric] : undefined;

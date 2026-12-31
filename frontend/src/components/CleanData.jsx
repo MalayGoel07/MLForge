@@ -94,17 +94,23 @@ function presetConfig(id, profile) {
 
 const labelOf = (options, value) => options.find((o) => o.value === value)?.label || value;
 
-function planLines(c) {
+function planLines(c, targetSelected = false) {
     const L = [];
     if (c.trim_text) L.push(`Trim extra spaces in text${c.lowercase_text ? " and make it lowercase" : ""}`);
     if (c.drop_duplicates) L.push("Remove duplicate rows");
-    if (c.drop_constant_cols) L.push("Drop columns that hold a single repeated value");
-    if (c.drop_missing_cols.enabled) L.push(`Drop columns that are more than ${c.drop_missing_cols.threshold}% empty`);
-    if (c.impute_numeric.enabled) L.push(c.impute_numeric.strategy === "drop_rows" ? "Delete rows with missing numbers" : `Fill missing numbers (${labelOf(NUM_IMPUTE, c.impute_numeric.strategy).toLowerCase()})`);
-    if (c.impute_categorical.enabled) L.push(c.impute_categorical.strategy === "drop_rows" ? "Delete rows with missing text" : `Fill missing text (${labelOf(CAT_IMPUTE, c.impute_categorical.strategy).toLowerCase()})`);
-    if (c.outliers.enabled) L.push(labelOf(OUTLIER_METHODS, c.outliers.method));
-    if (c.skew.enabled) L.push(`Fix skewed columns (${labelOf(SKEW_METHODS, c.skew.method)})`);
-    if (c.encode.enabled) L.push(`Turn text columns into numbers (${labelOf(ENCODE_METHODS, c.encode.method).toLowerCase()})`);
+    if (targetSelected) {
+        if (c.drop_constant_cols || c.drop_missing_cols.enabled || c.impute_numeric.enabled || c.impute_categorical.enabled || c.outliers.enabled || c.skew.enabled || c.encode.enabled) {
+            L.push("Skip dataset-wide column selection and outlier/skew transforms; defer imputation and encoding to Compare Models");
+        }
+    } else {
+        if (c.drop_constant_cols) L.push("Drop columns that hold a single repeated value");
+        if (c.drop_missing_cols.enabled) L.push(`Drop columns that are more than ${c.drop_missing_cols.threshold}% empty`);
+        if (c.impute_numeric.enabled) L.push(c.impute_numeric.strategy === "drop_rows" ? "Delete rows with missing numbers" : `Fill missing numbers (${labelOf(NUM_IMPUTE, c.impute_numeric.strategy).toLowerCase()})`);
+        if (c.impute_categorical.enabled) L.push(c.impute_categorical.strategy === "drop_rows" ? "Delete rows with missing text" : `Fill missing text (${labelOf(CAT_IMPUTE, c.impute_categorical.strategy).toLowerCase()})`);
+        if (c.outliers.enabled) L.push(labelOf(OUTLIER_METHODS, c.outliers.method));
+        if (c.skew.enabled) L.push(`Fix skewed columns (${labelOf(SKEW_METHODS, c.skew.method)})`);
+        if (c.encode.enabled) L.push(`Turn text columns into numbers (${labelOf(ENCODE_METHODS, c.encode.method).toLowerCase()})`);
+    }
     return L;
 }
 
@@ -289,7 +295,7 @@ export default function CleanData({ onNavigate, theme = "black", onSelectTheme }
         setTarget("");
     };
 
-    const buildPayload = () => ({ ...config, excluded_columns: [...new Set([...protectedCols, ...(target ? [target] : [])])] });
+    const buildPayload = () => ({ ...config, target_column: target, excluded_columns: [...new Set([...protectedCols, ...(target ? [target] : [])])] });
 
     const handleFile = async (selected) => {
         if (!selected) return;
@@ -358,7 +364,7 @@ export default function CleanData({ onNavigate, theme = "black", onSelectTheme }
 
     /* derived */
     const issues = profile ? findings(profile) : [];
-    const plan = planLines(config);
+    const plan = planLines(config, !!target);
     const stepsOn = plan.length;
     const dirty = !!result && ranKey !== JSON.stringify(buildPayload());
 
@@ -477,7 +483,7 @@ export default function CleanData({ onNavigate, theme = "black", onSelectTheme }
                                         <option value="">None, or not sure yet</option>
                                         {profile.columns.map(({ name }) => <option key={name} value={name}>{name}</option>)}
                                     </select>
-                                    <span className="mt-1 block text-[11px] text-gray-500">We will leave this column exactly as it is.</span>
+                                    <span className="mt-1 block text-[11px] text-gray-500">We will leave this column exactly as it is. Select it if you plan to train this dataset in Compare Models; learned transforms will be deferred to training folds.</span>
                                 </label>
                             </div>
 
@@ -575,6 +581,9 @@ export default function CleanData({ onNavigate, theme = "black", onSelectTheme }
                             </div>
 
                             {dirty && <p className="mb-4 rounded-lg border border-[#d9b45a]/40 bg-[#d9b45a]/10 p-3 text-xs text-[#d9b45a]">You changed the settings after this run. Click "Clean again" above to update these results.</p>}
+
+                            {!result.model_safe && <p className="mb-4 rounded-lg border border-[#d9b45a]/40 bg-[#d9b45a]/10 p-3 text-xs text-[#d9b45a]">This export may contain transformations fit on the full dataset. Use it for exploration, not for reporting held-out test scores. To train safely, choose the target column and clean again; Compare Models will fit imputation and encoding within each training split.</p>}
+                            {result.model_safe && <p className="mb-4 rounded-lg border border-[#58a6ff]/30 bg-[#58a6ff]/5 p-3 text-xs text-[#8b949e]">Training-safe export: dataset-wide column selection and outlier/skew transforms were skipped. Compare Models fits imputation and encoding inside each training split.</p>}
 
                             <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
                                 {SUMMARY_FIELDS.map(({ key, label, neutral, tip }) => (

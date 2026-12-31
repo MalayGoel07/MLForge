@@ -100,6 +100,8 @@ def apply_pipeline(df: pd.DataFrame, cfg: dict):
     df = df.copy()
     log = []
     skip = set(cfg.get("excluded_columns", []))
+    model_target = cfg.get("target_column")
+    defer_model_transforms = bool(model_target)
 
     # 1. text cleanup
     if cfg.get("trim_text"):
@@ -119,14 +121,18 @@ def apply_pipeline(df: pd.DataFrame, cfg: dict):
 
     # 3. sparse columns
     m = cfg.get("drop_missing_cols", {})
-    if m.get("enabled"):
+    if m.get("enabled") and defer_model_transforms:
+        log.append("Deferred sparse-column selection so feature selection does not inspect held-out rows")
+    elif m.get("enabled"):
         thr = float(m.get("threshold", 60)) / 100
         drop = [c for c in df.columns if c not in skip and df[c].isna().mean() > thr]
         df = df.drop(columns=drop)
         log.append(f"Dropped {len(drop)} columns with over {m.get('threshold')}% missing" + (f": {', '.join(map(str, drop))}" if drop else ""))
 
     # 4. constant columns
-    if cfg.get("drop_constant_cols"):
+    if cfg.get("drop_constant_cols") and defer_model_transforms:
+        log.append("Deferred constant-column selection so feature selection does not inspect held-out rows")
+    elif cfg.get("drop_constant_cols"):
         drop = [c for c in df.columns if c not in skip and df[c].nunique(dropna=True) <= 1]
         df = df.drop(columns=drop)
         log.append(f"Dropped {len(drop)} constant columns" + (f": {', '.join(map(str, drop))}" if drop else ""))
@@ -136,7 +142,9 @@ def apply_pipeline(df: pd.DataFrame, cfg: dict):
     if n_cfg.get("enabled"):
         cols = [c for c in num_cols(df, skip) if df[c].isna().any()]
         strat = n_cfg.get("strategy", "median")
-        if strat == "drop_rows":
+        if defer_model_transforms:
+            log.append("Deferred numeric imputation to model training so values are learned from training data only")
+        elif strat == "drop_rows":
             n = len(df)
             df = df.dropna(subset=cols)
             log.append(f"Dropped {n - len(df)} rows with missing numeric values")
@@ -158,7 +166,9 @@ def apply_pipeline(df: pd.DataFrame, cfg: dict):
     if c_cfg.get("enabled"):
         cols = [c for c in cat_cols(df, skip) if df[c].isna().any()]
         strat = c_cfg.get("strategy", "mode")
-        if strat == "drop_rows":
+        if defer_model_transforms:
+            log.append("Deferred categorical imputation to model training so values are learned from training data only")
+        elif strat == "drop_rows":
             n = len(df)
             df = df.dropna(subset=cols)
             log.append(f"Dropped {n - len(df)} rows with missing text values")
@@ -170,7 +180,9 @@ def apply_pipeline(df: pd.DataFrame, cfg: dict):
 
     # 7. outliers
     o = cfg.get("outliers", {})
-    if o.get("enabled"):
+    if o.get("enabled") and defer_model_transforms:
+        log.append("Skipped outlier handling in this training-safe export because its thresholds would use the full dataset")
+    elif o.get("enabled"):
         method = o.get("method", "iqr_clip")
         cols = num_cols(df, skip)
         keep = pd.Series(True, index=df.index)
@@ -205,7 +217,9 @@ def apply_pipeline(df: pd.DataFrame, cfg: dict):
 
     # 8. skewness
     sk = cfg.get("skew", {})
-    if sk.get("enabled"):
+    if sk.get("enabled") and defer_model_transforms:
+        log.append("Skipped skew transforms in this training-safe export to avoid fitting them on the full dataset")
+    elif sk.get("enabled"):
         thr = float(sk.get("threshold", 0.75))
         method = sk.get("method", "yeo-johnson")
         done = []
@@ -232,7 +246,9 @@ def apply_pipeline(df: pd.DataFrame, cfg: dict):
 
     # 9. encoding
     e = cfg.get("encode", {})
-    if e.get("enabled"):
+    if e.get("enabled") and defer_model_transforms:
+        log.append("Deferred encoding to model training so categories are learned from training data only")
+    elif e.get("enabled"):
         cols = cat_cols(df, skip)
         if e.get("method") == "label":
             for c in cols:
@@ -269,5 +285,6 @@ def run_route(file: UploadFile = File(...), config: str = Form("{}")):
         "after": profile(cleaned),
         "log": log,
         "csv": cleaned.to_csv(index=False),
+        "model_safe": bool(cfg.get("target_column")),
         "preview": {"columns": head["columns"], "rows": head["data"]},
     }
